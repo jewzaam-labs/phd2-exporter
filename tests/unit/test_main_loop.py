@@ -145,3 +145,14 @@ def test_main_wires_config(monkeypatch):
     metrics.assert_called_once_with(9753)
     loop.assert_called_once_with("127.0.0.1", 4400)
     assert state.phd_rms_samples == 7
+
+
+def test_oversize_line_tail_is_discarded_not_parsed():
+    good = json.dumps({"Event": "GuideStep"}).encode()
+    # cap hit on the first chunk; the rest of that line, with the terminator
+    # split across chunks, must be skipped, then parsing resumes
+    chunks = [b"x" * 40, b"y" * 10 + b"\r", b"\n" + good + b"\r\n"]
+    with patch.object(main_mod, "MAX_LINE_BYTES", 30):
+        events, _, incs, _ = _run(FakeSocket(chunks))
+    assert events == [{"Event": "GuideStep"}]
+    assert incs.count("phd2_error") == 1
