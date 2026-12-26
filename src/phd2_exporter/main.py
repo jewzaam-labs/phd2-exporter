@@ -13,6 +13,17 @@ from .jsonrpc import handle_jsonrpc_response
 from .state import get_state
 from .utils import utility_inc
 
+# a peer that never sends a line terminator must not grow the buffer forever
+MAX_LINE_BYTES = 1024 * 1024
+
+
+def _non_negative_int(value: str) -> int:
+    """Argparse type: an int that is not negative (a negative count breaks RMS)."""
+    number = int(value)
+    if number < 0:
+        raise argparse.ArgumentTypeError(f"must not be negative, got {number}")
+    return number
+
 
 def parse_args() -> dict:
     """Parse command line arguments."""
@@ -34,7 +45,7 @@ def parse_args() -> dict:
     )
     parser.add_argument(
         "--rms_samples",
-        type=int,
+        type=_non_negative_int,
         help="number of samples used to calculate RMS, default: 10",
     )
 
@@ -60,6 +71,22 @@ def get_config(args: dict) -> tuple[str, int, int, int]:
     return phd2host, phd2port, port, rms_samples
 
 
+def process_line(s: socket.socket, line: bytes) -> None:
+    """Parse and dispatch one complete line; a bad line must not drop the connection."""
+    try:
+        data = json.loads(line.decode())
+        if "Event" in data:
+            handle_event(s, data)
+        elif "jsonrpc" in data and "id" in data:
+            handle_jsonrpc_response(data)
+    except OSError:
+        # socket failure while answering an event: let the loop reconnect
+        raise
+    except Exception as e:
+        utility_inc("phd2_error", {"type": type(e).__name__})
+        print(f"Exception: {type(e).__name__}: {e}; line: {line[:200]!r}")
+
+
 def run_exporter_loop(phd2host: str, phd2port: int) -> None:
     """Run the main exporter loop."""
     state = get_state()
@@ -70,6 +97,9 @@ def run_exporter_loop(phd2host: str, phd2port: int) -> None:
             with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
                 s.connect((phd2host, phd2port))
                 print_connect_error = True
+                # answers to requests sent on a previous connection never arrive
+                state.jrpc_callbacks.clear()
+                buffer = b""
                 s.setblocking(False)
                 s.settimeout(2.0)
                 while True:
@@ -91,21 +121,22 @@ def run_exporter_loop(phd2host: str, phd2port: int) -> None:
                     except Exception as e:
                         # non-timeout error, this is bad.  break the loop, which will trigger reconnect
                         utility_inc("phd2_error", {"type": type(e).__name__})
-                        print(f"Exception: {e}")
+                        print(f"Exception: {type(e).__name__}: {e}")
                         break
-                    lines = raw.decode()
-                    for line in lines.split("\r\n"):
+                    # a recv may end mid-line (or mid-character): keep the tail
+                    buffer += raw
+                    *complete, buffer = buffer.split(b"\r\n")
+                    for line in complete:
                         if len(line) > 0:
-                            data = json.loads(line)
-                            if "Event" in data:
-                                handle_event(s, data)
-                            elif "jsonrpc" in data and "id" in data:
-                                handle_jsonrpc_response(data)
+                            process_line(s, line)
+                    if len(buffer) > MAX_LINE_BYTES:
+                        utility_inc("phd2_error", {"type": "LineTooLong"})
+                        print("Exception: line too long, discarding buffer")
+                        buffer = b""
         except OSError as e:
             utility_inc("phd2_error", {"type": type(e).__name__})
-            # Connection refused error code - don't log these, it's spammy
-            connection_refused_errno = 10061
-            if e.errno == connection_refused_errno:
+            # Connection refused (errno differs per platform) - don't log these, it's spammy
+            if isinstance(e, ConnectionRefusedError):
                 if print_connect_error:
                     print(
                         "Failed to connect to PHD2.  Server is down or unreachable.  Retrying silently..."
@@ -115,7 +146,7 @@ def run_exporter_loop(phd2host: str, phd2port: int) -> None:
                 print(f"socket.error: {e}")
         except Exception as e:
             utility_inc("phd2_error", {"type": type(e).__name__})
-            print(f"Exception: {e}")
+            print(f"Exception: {type(e).__name__}: {e}")
 
         # something went wrong.  try again in a little bit...
         time.sleep(2)

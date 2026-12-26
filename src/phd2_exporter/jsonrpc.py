@@ -10,20 +10,22 @@ from typing import Any
 from .state import get_state
 from .utils import utility_set
 
+MAX_REQUEST_ID = 50000
+
 
 def random_jrpc_request_id() -> int:
     """Generate a random unique JSONRPC request ID."""
     state = get_state()
-    request_id = -1
     # only need mutex when claiming a request ID
-    state.mutex.acquire()
-    while True:
-        request_id = random.randint(1, 50000)
-        if request_id not in state.jrpc_callbacks:
-            break
-    # claim the request id
-    state.jrpc_callbacks[request_id] = request_id
-    state.mutex.release()
+    with state.mutex:
+        if len(state.jrpc_callbacks) >= MAX_REQUEST_ID:
+            raise RuntimeError("no free JSONRPC request id")
+        while True:
+            request_id = random.randint(1, MAX_REQUEST_ID)
+            if request_id not in state.jrpc_callbacks:
+                break
+        # claim the request id
+        state.jrpc_callbacks[request_id] = request_id
     return request_id
 
 
@@ -35,7 +37,7 @@ def callback_request_pixel_scale(data: dict[str, Any]) -> None:
         utility_set("phd2_pixel_scale", state.pixel_scale, state.global_labels)
     if "id" in data:
         # unregister the callback, work is done
-        state.jrpc_callbacks.pop(data["id"])
+        state.jrpc_callbacks.pop(data["id"], None)
 
 
 def callback_request_connected(data: dict[str, Any]) -> None:
@@ -46,7 +48,7 @@ def callback_request_connected(data: dict[str, Any]) -> None:
         utility_set("phd2_connected", connected, state.global_labels)
     if "id" in data:
         # unregister the callback, work is done
-        state.jrpc_callbacks.pop(data["id"])
+        state.jrpc_callbacks.pop(data["id"], None)
 
 
 def callback_request_current_equipment(data: dict[str, Any]) -> None:
@@ -114,5 +116,8 @@ def handle_jsonrpc_response(data: dict[str, Any]) -> None:
     """Handle JSONRPC response by calling registered callback."""
     state = get_state()
     if "id" in data and data["id"] in state.jrpc_callbacks:
-        callback: Callable[[dict[str, Any]], None] = state.jrpc_callbacks[data["id"]]
+        # unregister first so a failing callback (e.g. an error response) cannot leak
+        callback: Callable[[dict[str, Any]], None] = state.jrpc_callbacks.pop(
+            data["id"]
+        )
         callback(data)
