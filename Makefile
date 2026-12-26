@@ -11,7 +11,9 @@ include make/test.mk
 include make/lint.mk
 
 .DEFAULT_GOAL := help
-.PHONY: help
+.PHONY: help check
+
+check: lint coverage ## Run lint, type checks, tests and the coverage gate
 
 help: ## Display this help message
 	@echo "PHD2 Exporter Project"

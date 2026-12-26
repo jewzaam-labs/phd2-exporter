@@ -6,7 +6,10 @@ __pycache__/
 .ruff_cache/
 .tox/
 .pytest_cache/
-.pytest_cache/
+coverage.xml
+dist/
+build/
+.eggs/
 htmlcov/
 local/
 scratch/
