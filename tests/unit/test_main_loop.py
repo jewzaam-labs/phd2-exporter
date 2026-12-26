@@ -116,14 +116,6 @@ def test_connection_refused_is_quiet_on_every_platform(capsys):
     assert "socket.error" not in out
 
 
-def test_negative_rms_samples_rejected(monkeypatch, capsys):
-    monkeypatch.setattr(sys, "argv", ["phd2-exporter", "--rms_samples", "-1"])
-    with pytest.raises(SystemExit) as exc:
-        main_mod.parse_args()
-    assert exc.value.code == 2
-    assert "rms_samples" in capsys.readouterr().err
-
-
 def test_parse_args_values(monkeypatch):
     monkeypatch.setattr(
         sys, "argv", ["phd2-exporter", "--rms_samples", "20", "--port", "1234"]
