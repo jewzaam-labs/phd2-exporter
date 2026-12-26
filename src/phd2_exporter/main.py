@@ -100,6 +100,7 @@ def run_exporter_loop(phd2host: str, phd2port: int) -> None:
                 # answers to requests sent on a previous connection never arrive
                 state.jrpc_callbacks.clear()
                 buffer = b""
+                discarding = False  # inside an oversize line, skip to its terminator
                 s.setblocking(False)
                 s.settimeout(2.0)
                 while True:
@@ -125,6 +126,14 @@ def run_exporter_loop(phd2host: str, phd2port: int) -> None:
                         break
                     # a recv may end mid-line (or mid-character): keep the tail
                     buffer += raw
+                    if discarding:
+                        end = buffer.find(b"\r\n")
+                        if end < 0:
+                            # keep a trailing CR: the terminator may be split
+                            buffer = buffer[-1:] if buffer.endswith(b"\r") else b""
+                            continue
+                        buffer = buffer[end + 2 :]
+                        discarding = False
                     *complete, buffer = buffer.split(b"\r\n")
                     for line in complete:
                         if len(line) > 0:
@@ -133,6 +142,7 @@ def run_exporter_loop(phd2host: str, phd2port: int) -> None:
                         utility_inc("phd2_error", {"type": "LineTooLong"})
                         print("Exception: line too long, discarding buffer")
                         buffer = b""
+                        discarding = True
         except OSError as e:
             utility_inc("phd2_error", {"type": type(e).__name__})
             # Connection refused (errno differs per platform) - don't log these, it's spammy
