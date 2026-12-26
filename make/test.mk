@@ -24,7 +24,8 @@ coverage-verify: ## Verify coverage meets threshold (run after coverage-report)
 	COVERAGE=$$(cat .coverage-percentage); \
 	echo "Current coverage: $${COVERAGE}%"; \
 	if [ "$$(echo "$${COVERAGE}" | cut -d. -f1)" -lt $(COVERAGE_THRESHOLD) ]; then \
-		printf "$(YELLOW)⚠️  Coverage check: $${COVERAGE}%% is below the target $(COVERAGE_THRESHOLD)%% threshold (but passing)$(RESET)\n"; \
+		printf "$(RED)❌ Coverage check: $${COVERAGE}%% is below the required $(COVERAGE_THRESHOLD)%% threshold$(RESET)\n"; \
+		exit 1; \
 	else \
 		printf "$(GREEN)✅ Coverage check passed: $${COVERAGE}%% meets the required $(COVERAGE_THRESHOLD)%% threshold$(RESET)\n"; \
 	fi

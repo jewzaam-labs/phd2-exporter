@@ -2,20 +2,20 @@
 # Environment Setup Targets
 # ==========================
 
-.PHONY: venv uv requirements requirements-dev clean
+.PHONY: venv uv requirements requirements-dev clean distclean
 
 venv: ## Create Python virtual environment
 	@if [ ! -d "$(VENV_DIR)" ]; then \
 		$(PYTHON) -m venv $(VENV_DIR); \
 		printf "$(GREEN)✅ Virtual environment created$(RESET)\n"; \
 	fi
-	@if [ ! -f "$(VENV_DIR)/bin/pip" ]; then \
+	@if [ ! -f "$(VENV_PIP)" ]; then \
 		$(VENV_PYTHON) -m ensurepip --upgrade; \
 		printf "$(GREEN)✅ pip installed$(RESET)\n"; \
 	fi
 
 uv: venv ## Install uv package manager
-	@if [ ! -f "$(VENV_DIR)/bin/uv" ]; then \
+	@if [ ! -f "$(VENV_UV)" ]; then \
 		$(VENV_PIP) install uv; \
 		printf "$(GREEN)✅ uv installed$(RESET)\n"; \
 	fi
@@ -40,8 +40,10 @@ clean: ## Remove temporary and backup files
 	@rm -rf dist build *.egg-info/ src/*.egg-info/ 2>/dev/null || true
 	# Python virtual environment (main one only)
 	@rm -rf $(VENV_DIR) 2>/dev/null || true
-	# Misc artifacts
-	@rm -rf local scratch logs 2>/dev/null || true
 	@echo "✅ Cleanup completed"
+
+distclean: clean ## Also remove local, scratch and logs directories (may hold your own files)
+	@rm -rf local scratch logs 2>/dev/null || true
+	@echo "✅ Local directories removed"
 
 
