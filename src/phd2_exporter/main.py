@@ -17,14 +17,6 @@ from .utils import utility_inc
 MAX_LINE_BYTES = 1024 * 1024
 
 
-def _non_negative_int(value: str) -> int:
-    """Argparse type: an int that is not negative (a negative count breaks RMS)."""
-    number = int(value)
-    if number < 0:
-        raise argparse.ArgumentTypeError(f"must not be negative, got {number}")
-    return number
-
-
 def parse_args() -> dict:
     """Parse command line arguments."""
     parser = argparse.ArgumentParser(
@@ -45,7 +37,7 @@ def parse_args() -> dict:
     )
     parser.add_argument(
         "--rms_samples",
-        type=_non_negative_int,
+        type=int,
         help="number of samples used to calculate RMS, default: 10",
     )
 
